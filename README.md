@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/khaledX5/java-notification-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/khaledX5/java-notification-platform/actions/workflows/ci.yml)
 ![Java 21](https://img.shields.io/badge/Java-21-437291)
-![Spring Boot 4.1](https://img.shields.io/badge/Spring%20Boot-4.1-6db33f)
+![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot-4.2-6db33f)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
 **An event-driven notification platform. One HTTP request goes in, one email, SMS or push message comes out, and nothing is lost or sent twice on the way.**
