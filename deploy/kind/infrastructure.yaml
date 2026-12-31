@@ -193,6 +193,10 @@ spec:
           ports:
             - containerPort: 1025
             - containerPort: 8025
+          env:
+            # Keeps all emails of a load test; the default is 500.
+            - name: MP_MAX_MESSAGES
+              value: "10000"
           readinessProbe:
             httpGet:
               path: /readyz
