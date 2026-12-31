@@ -1,0 +1,18 @@
+# Values of the chart for the local kind cluster.
+image:
+  # The tag that compose.yaml gives the images it builds.
+  tag: latest
+
+mongodb:
+  # The replica set member calls itself localhost:27017. directConnection makes the driver use the
+  # address it was given instead.
+  uri: mongodb://mongodb:27017/notifications?directConnection=true
+
+smtp:
+  host: mailpit
+
+api:
+  service:
+    type: NodePort
+    # Mapped to localhost:8080 in cluster.yaml.
+    nodePort: 30080

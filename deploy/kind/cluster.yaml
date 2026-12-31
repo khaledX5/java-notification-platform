@@ -1,0 +1,28 @@
+# A one-node Kubernetes cluster in a Docker container, with kind (https://kind.sigs.k8s.io).
+# It uses the ports of compose.yaml, so stop that one first. From the repository root:
+#
+#   docker compose --profile app build
+#   kind create cluster --config deploy/kind/cluster.yaml
+#   kind load docker-image --name notification-platform \
+#     notification-platform/notification-api notification-platform/delivery-worker
+#   kubectl apply --filename deploy/kind/infrastructure.yaml
+#   helm install platform deploy/helm/notification-platform --values deploy/kind/values.yaml --wait
+#
+# The API is then on http://localhost:8080 and the Mailpit inbox on http://localhost:8025.
+#
+# Delete everything:
+#   kind delete cluster --name notification-platform
+
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: notification-platform
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # Only reachable from this machine.
+      - listenAddress: 127.0.0.1
+        hostPort: 8080
+        containerPort: 30080
+      - listenAddress: 127.0.0.1
+        hostPort: 8025
+        containerPort: 30025
