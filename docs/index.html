@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>600 emails at once</title>
+<meta name="description" content="An animated walk through java-notification-platform: what happens when 600 emails arrive at once, how Kafka and KEDA deal with it, and what is lost when a worker dies.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="band red">
+  <div class="in">
+    <nav><a href="https://github.com/khaledX5/java-notification-platform" class="en">java-notification-platform</a><button id="lang" lang="ar">العربية</button></nav>
+    <div class="top">
+      <h1 data-i="title">600 emails arrive at once. Who delivers them?</h1>
+      <p data-i="lead">On a normal day one worker is enough. Then everybody orders at the same moment. This is how the system grows by itself, and why no message gets lost on the way.</p>
+    </div>
+    <div id="story">
+      <canvas id="scene" role="img" aria-label="A post office. Requests enter at the notification-api counter, wait on three Kafka belts, and workers carry them to a delivery van."></canvas>
+      <div class="say" aria-live="polite"><h2 id="sayTitle"></h2><p id="sayText"></p></div>
+      <div class="steps" id="steps"></div>
+    </div>
+    <div class="go"><button id="play"></button><span data-i="note">A drawing of the idea. One envelope stands for 10 emails.</span></div>
+  </div>
+</header>
+<div class="airmail"></div>
+
+<main>
+<section class="band"><div class="in">
+  <h2 data-i="raceT">The same 600 emails, three team sizes</h2>
+  <p data-i="raceP">This replays the measured runs. The mail server needed about 0.6 seconds for each email.</p>
+  <div class="race" id="scale"></div>
+</div></section>
+
+<section class="band sky"><div class="in">
+  <h2 data-i="trapT">The trap: three workers, one of them working</h2>
+  <p data-i="trapP">Here the queue was already long, one worker started alone, and two more joined a little later. More workers changed nothing.</p>
+  <div class="race" id="late"></div>
+  <div class="why">
+    <div><h3 data-i="whyT">Why it happened</h3><p data-i="whyP">The first worker took up to 500 messages in one go. Kafka shares the work out again only when it comes back for more, almost five minutes later.</p></div>
+    <div><h3 data-i="fixT">What fixed it</h3><p data-i="fixP">One setting, <span class="en">max-poll-records: 10</span>. Everyone takes 10 and comes back, so a new worker soon gets a share.</p></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2 data-i="toolsT">Each tool is there because of one problem</h2>
+  <div class="tools" id="tools"></div>
+</div></section>
+
+<div class="airmail"></div>
+<section class="band red"><div class="in">
+  <h2 data-i="killT">Then the workers were killed in the middle of the job</h2>
+  <div class="nums">
+    <div><b>0</b><span data-i="n1">emails lost, in every run</span></div>
+    <div><b>0</b><span data-i="n2">sent twice in a rolling update, or when one random worker was killed, 5 times</span></div>
+    <div><b>7</b><span data-i="n3">sent twice when all six were killed at once, 3 times</span></div>
+  </div>
+  <p data-i="killP">Those seven come from one small gap: the email had left, and the worker died before it could write that down. So the next one sent it again. A rare repeat is better than a lost message.</p>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2 data-i="limT">What these numbers do not say</h2>
+  <ul>
+    <li data-i="l1">Each number is one run on one laptop. Read them as proportions, not as a benchmark.</li>
+    <li data-i="l2">The mail server was slow on purpose, and no email went to a real person.</li>
+    <li data-i="l3">Partitions are the ceiling. A fourth worker on three partitions has nothing to do.</li>
+    <li data-i="l4">After a sudden death, a partition can stand still for up to 45 seconds, until Kafka gives up on the silent worker.</li>
+  </ul>
+  <p class="more"><a data-i="more" href="https://github.com/khaledX5/java-notification-platform#scaling-on-kubernetes">Commands and full results in the README</a></p>
+</div></section>
+</main>
+
+<script src="text.js"></script>
+<script src="scene.js"></script>
+<script src="page.js"></script>
+</body>
+</html>
