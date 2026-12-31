@@ -103,24 +103,7 @@ jobs:
         run: docker compose --profile app up --detach --build --wait --wait-timeout 300
 
       - name: Send a notification and wait for its delivery
-        run: |
-          location=$(curl --fail --silent --show-error --dump-header - --output /dev/null \
-            --request POST http://localhost:8080/api/v1/notifications \
-            --header 'Content-Type: application/json' \
-            --data '{"recipient": "smoke@example.com", "channel": "EMAIL", "subject": "Smoke test", "body": "The platform is up"}' \
-            | awk 'tolower($1) == "location:" { print $2 }' | tr -d '\r')
-          echo "notification: $location"
-
-          for attempt in $(seq 1 30); do
-            status=$(curl --fail --silent "$location" | jq --raw-output .status)
-            if [ "$status" = "DELIVERED" ]; then break; fi
-            sleep 1
-          done
-          echo "status: $status"
-          test "$status" = "DELIVERED"
-
-          # The email really went through SMTP: the fake server has it.
-          curl --fail --silent http://localhost:8025/api/v1/messages | jq --exit-status '.total == 1'
+        run: deploy/smoke-test.sh
 
       - name: Show the logs of the services
         if: failure()
@@ -129,3 +112,31 @@ jobs:
       - name: Stop the platform
         if: always()
         run: docker compose --profile app down --volumes
+
+      # The same images again, this time on Kubernetes. kind, kubectl and Helm are part of the runner.
+      - name: Check the Helm chart
+        run: helm lint --strict deploy/helm/notification-platform --values deploy/kind/values.yaml
+
+      - name: Create a Kubernetes cluster with the images and the infrastructure
+        id: cluster
+        run: |
+          kind create cluster --config deploy/kind/cluster.yaml --wait 120s
+          kind load docker-image --name notification-platform \
+            notification-platform/notification-api notification-platform/delivery-worker
+          kubectl apply --filename deploy/kind/infrastructure.yaml
+          kubectl wait --for=condition=Available deployment --all --timeout=180s
+
+      - name: Install the chart
+        run: |
+          helm install platform deploy/helm/notification-platform \
+            --values deploy/kind/values.yaml --wait --timeout 3m
+
+      - name: Send a notification on Kubernetes and wait for its delivery
+        run: deploy/smoke-test.sh
+
+      - name: Show the state of the cluster
+        if: failure() && steps.cluster.outcome != 'skipped'
+        run: |
+          kubectl get pods --output wide
+          kubectl get events --sort-by=.lastTimestamp
+          kubectl logs --selector app.kubernetes.io/part-of=notification-platform --tail=200 --prefix
