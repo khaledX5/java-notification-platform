@@ -1,0 +1,50 @@
+# Addresses of the infrastructure. The chart does not install any of it: a real cluster uses managed
+# services or operators, and deploy/kind has small stand-ins for a local one.
+kafka:
+  bootstrapServers: kafka:9092
+
+redis:
+  host: redis
+  port: 6379
+
+mongodb:
+  # Has to be a replica set, because the outbox needs transactions.
+  # Can hold a password, so the chart stores it in a Secret.
+  uri: mongodb://mongodb:27017/notifications
+
+smtp:
+  host: smtp
+  port: 1025
+  from: no-reply@notifications.local
+
+image:
+  # Prefix of both images: <repository>/notification-api and <repository>/delivery-worker.
+  repository: notification-platform
+  # Defaults to the appVersion of the chart.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+api:
+  replicas: 1
+  service:
+    type: ClusterIP
+    port: 8080
+    # Only used with type NodePort.
+    nodePort: null
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    # No CPU limit: the JVM needs far more CPU while it starts than afterwards, and a limit
+    # would slow down exactly the moment when a new pod is needed.
+    limits:
+      memory: 768Mi
+
+worker:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 768Mi
