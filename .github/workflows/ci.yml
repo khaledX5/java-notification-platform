@@ -115,7 +115,9 @@ jobs:
 
       # The same images again, this time on Kubernetes. kind, kubectl and Helm are part of the runner.
       - name: Check the Helm chart
-        run: helm lint --strict deploy/helm/notification-platform --values deploy/kind/values.yaml
+        run: |
+          helm lint --strict deploy/helm/notification-platform --values deploy/kind/values.yaml
+          helm lint --strict deploy/helm/notification-platform --set worker.autoscaling.enabled=true
 
       - name: Create a Kubernetes cluster with the images and the infrastructure
         id: cluster

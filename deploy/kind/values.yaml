@@ -3,6 +3,9 @@ image:
   # The tag that compose.yaml gives the images it builds.
   tag: latest
 
+kafka:
+  bootstrapServers: kafka.default.svc:9092
+
 mongodb:
   # The replica set member calls itself localhost:27017. directConnection makes the driver use the
   # address it was given instead.
