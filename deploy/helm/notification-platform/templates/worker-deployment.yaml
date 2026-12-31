@@ -1,0 +1,42 @@
+{{- $worker := dict "root" . "component" "delivery-worker" -}}
+# No Service: the worker gets its work from Kafka, nobody calls it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "platform.fullname" $worker }}
+  labels:
+    {{- include "platform.labels" $worker | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels:
+      {{- include "platform.selectorLabels" $worker | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "platform.labels" $worker | nindent 8 }}
+    spec:
+      {{- include "platform.podSettings" $worker | nindent 6 }}
+      containers:
+        - name: delivery-worker
+          image: {{ include "platform.image" $worker }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8081
+          env:
+            - name: REDIS_HOST
+              value: {{ .Values.redis.host | quote }}
+            - name: REDIS_PORT
+              value: {{ .Values.redis.port | quote }}
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: {{ .Values.kafka.bootstrapServers | quote }}
+            - name: SMTP_HOST
+              value: {{ .Values.smtp.host | quote }}
+            - name: SMTP_PORT
+              value: {{ .Values.smtp.port | quote }}
+            - name: EMAIL_FROM
+              value: {{ .Values.smtp.from | quote }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          {{- include "platform.containerSettings" $worker | nindent 10 }}

@@ -1,0 +1,8 @@
+apiVersion: v2
+name: notification-platform
+description: The notification API and the delivery worker. Kafka, MongoDB, Redis and SMTP are expected to exist already.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+# The preStop sleep of the API needs it.
+kubeVersion: ">=1.30.0-0"
