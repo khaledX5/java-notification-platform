@@ -38,6 +38,8 @@ spec:
               value: {{ .Values.redis.port | quote }}
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: {{ .Values.kafka.bootstrapServers | quote }}
+            - name: NOTIFICATIONS_EVENTS_TOPICPARTITIONS
+              value: {{ .Values.kafka.topicPartitions | quote }}
           lifecycle:
             preStop:
               # Requests keep arriving until every node has dropped the pod from the Service.

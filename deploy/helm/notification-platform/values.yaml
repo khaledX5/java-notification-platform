@@ -1,7 +1,13 @@
 # Addresses of the infrastructure. The chart does not install any of it: a real cluster uses managed
 # services or operators, and deploy/kind has small stand-ins for a local one.
 kafka:
+  # With autoscaling on, KEDA connects to this address too, from its own namespace. A Service then needs
+  # its namespace in the name, for example kafka.default.svc:9092.
   bootstrapServers: kafka:9092
+  # Partitions of every topic the services declare. A partition is read by one worker at a time, so this
+  # is also the largest number of workers that have something to do.
+  # Can be raised later, but never lowered.
+  topicPartitions: 3
 
 redis:
   host: redis
@@ -41,7 +47,18 @@ api:
       memory: 768Mi
 
 worker:
+  # Ignored when autoscaling is on.
   replicas: 1
+  # Adds and removes workers by the number of events that wait in Kafka. Needs KEDA (https://keda.sh)
+  # in the cluster. The upper limit is kafka.topicPartitions.
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    # One worker for every so many waiting events.
+    eventsPerWorker: 20
+    # How long the backlog has to stay small before workers are removed. Every change makes the
+    # consumer group share out its partitions again, so it should not follow every dip.
+    scaleDownDelay: 60
   resources:
     requests:
       cpu: 250m

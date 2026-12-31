@@ -1,0 +1,31 @@
+{{- if .Values.worker.autoscaling.enabled -}}
+{{- $worker := dict "root" . "component" "delivery-worker" -}}
+{{- $autoscaling := .Values.worker.autoscaling -}}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "platform.fullname" $worker }}
+  labels:
+    {{- include "platform.labels" $worker | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ include "platform.fullname" $worker }}
+  minReplicaCount: {{ $autoscaling.minReplicas }}
+  # A worker without a partition would only wait.
+  maxReplicaCount: {{ .Values.kafka.topicPartitions }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ $autoscaling.scaleDownDelay }}
+  triggers:
+    # Only the main topic counts. Events in the retry topics wait on purpose, more workers would not
+    # make them due any sooner.
+    - type: kafka
+      metadata:
+        bootstrapServers: {{ .Values.kafka.bootstrapServers | quote }}
+        consumerGroup: delivery-worker
+        topic: notifications.requested
+        lagThreshold: {{ $autoscaling.eventsPerWorker | quote }}
+        offsetResetPolicy: earliest
+{{- end }}

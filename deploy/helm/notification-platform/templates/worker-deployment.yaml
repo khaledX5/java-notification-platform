@@ -7,7 +7,10 @@ metadata:
   labels:
     {{- include "platform.labels" $worker | nindent 4 }}
 spec:
+  {{- /* An upgrade would otherwise set the number back that the autoscaler has chosen. */}}
+  {{- if not .Values.worker.autoscaling.enabled }}
   replicas: {{ .Values.worker.replicas }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "platform.selectorLabels" $worker | nindent 6 }}
@@ -31,6 +34,8 @@ spec:
               value: {{ .Values.redis.port | quote }}
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: {{ .Values.kafka.bootstrapServers | quote }}
+            - name: NOTIFICATIONS_EVENTS_TOPICPARTITIONS
+              value: {{ .Values.kafka.topicPartitions | quote }}
             - name: SMTP_HOST
               value: {{ .Values.smtp.host | quote }}
             - name: SMTP_PORT
