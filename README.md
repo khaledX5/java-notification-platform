@@ -353,6 +353,10 @@ So the trace of the request is stored with the outbox entry (as a W3C `tracepare
 
 ## Scaling on Kubernetes
 
+[![A queue of envelopes on three belts: one worker, then three, then one of them dies and a colleague takes over](docs/story.gif)](https://khaledx5.github.io/java-notification-platform/)
+
+The [animated page](https://khaledx5.github.io/java-notification-platform/) tells this section as a story in six scenes, in English and Arabic, and replays the measured runs. Its source is in [`docs`](docs).
+
 `deploy/helm` has a Helm chart for the two services, and `deploy/kind` everything to try it on a laptop: a one-node [kind](https://kind.sigs.k8s.io) cluster with Kafka, MongoDB, Redis and Mailpit. The commands are at the top of [`deploy/kind/cluster.yaml`](deploy/kind/cluster.yaml).
 
 With `worker.autoscaling.enabled=true`, [KEDA](https://keda.sh) watches how many events wait in Kafka and adds a worker for every 20 of them. CPU would be the wrong signal here: a worker that waits for a slow mail server is almost idle, however long the queue behind it is.
@@ -489,6 +493,7 @@ The coverage report of each module is written to `target/site/jacoco/index.html`
 │   ├── helm/                   Helm chart for the two services, with optional autoscaling
 │   ├── kind/                   Local Kubernetes cluster, its infrastructure, and the load test
 │   └── smoke-test.sh           One email through the running platform; CI uses it twice
+├── docs/                       The animated page about scaling, plain HTML and JavaScript
 ├── .github/workflows/ci.yml    Build, tests, coverage, and the full-stack smoke test
 └── .github/workflows/codeql.yml  CodeQL security analysis of the Java code and the workflows
 ```
