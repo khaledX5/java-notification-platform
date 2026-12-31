@@ -13,6 +13,9 @@ spring:
       group-id: delivery-worker
       # A new consumer group starts from the oldest event, so nothing requested before it is skipped.
       auto-offset-reset: earliest
+      # A new worker gets its partitions only after the others have finished the events they hold. With
+      # the default of 500 and a slow provider, workers added to help would stand still for minutes.
+      max-poll-records: 10
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # A record that cannot be read is handed to the error handler instead of blocking the partition.
       value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
