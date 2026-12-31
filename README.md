@@ -5,7 +5,7 @@
 ![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot-4.2-6db33f)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-**An event-driven notification platform. One HTTP request goes in, one email, SMS or push message comes out, and nothing is lost or sent twice on the way.**
+**An event-driven notification platform. One HTTP request goes in, one email, SMS or push message comes out. Nothing is lost on the way, and repeats are recognised instead of sent again.**
 
 Two Spring Boot services talk over Kafka. `notification-api` accepts a request and answers at once. `delivery-worker` sends the message and reports back how it went. The interesting part is everything that can go wrong in between, and what the code does about it.
 
@@ -26,6 +26,7 @@ client ──HTTP──▶ notification-api ──▶ Kafka ──▶ delivery-w
 - [The life of one notification](#the-life-of-one-notification)
 - [API](#api)
 - [Design decisions and trade-offs](#design-decisions-and-trade-offs)
+- [Scaling on Kubernetes](#scaling-on-kubernetes)
 - [Observability](#observability)
 - [Testing](#testing)
 - [Project structure](#project-structure)
@@ -302,6 +303,8 @@ The event id is the id of the outbox entry, so an entry that is published twice 
 
 The worker stores the **result** of an event, not just "seen", and it stores it after sending and before reporting. If the report is lost, the event comes back, the worker finds the result, and it repeats only the report. Without this, a failing status publish made the worker send the same email on every retry.
 
+A moment remains between the provider taking the message and Redis storing the result. A worker that is killed exactly then sends the message again. I [measured it](#when-workers-die): a rolling update did not hit it, pulling the plug on every worker at once did.
+
 **Trade-off.** There is one gap I know of and did not close. If the API crashes after storing a notification but before completing its idempotency key, the reservation expires after a minute, and a repeat after that creates a second notification. Closing it means keeping the key in MongoDB, in the same transaction as the notification. Redis was the simpler choice, and the gap is written down in the code.
 
 ### 3. Retries that do not block the queue
@@ -348,6 +351,72 @@ A trace normally follows the thread that handles a request. The outbox breaks th
 
 So the trace of the request is stored with the outbox entry (as a W3C `traceparent` header) and resumed when the entry is published. From there Kafka carries it to the worker, through the retry topics as well, and back with the status event. One trace id shows the request, the delivery and the result.
 
+## Scaling on Kubernetes
+
+`deploy/helm` has a Helm chart for the two services, and `deploy/kind` everything to try it on a laptop: a one-node [kind](https://kind.sigs.k8s.io) cluster with Kafka, MongoDB, Redis and Mailpit. The commands are at the top of [`deploy/kind/cluster.yaml`](deploy/kind/cluster.yaml).
+
+With `worker.autoscaling.enabled=true`, [KEDA](https://keda.sh) watches how many events wait in Kafka and adds a worker for every 20 of them. CPU would be the wrong signal here: a worker that waits for a slow mail server is almost idle, however long the queue behind it is.
+
+### What it does under load
+
+600 emails at once, through a mail server that takes about 0.6 seconds for each:
+
+| Workers | Partitions | All delivered after |
+| --- | --- | --- |
+| 1, fixed | 3 | 361 s |
+| 1 to 3, autoscaled | 3 | 148 s |
+| 1 to 6, autoscaled | 6 | 102 s |
+
+Each number is one run on one laptop, so read them as proportions and not as a benchmark.
+
+- **Partitions are the ceiling.** Kafka gives a partition to one worker at a time, so a fourth worker on three partitions has nothing to do. The chart uses the number of partitions as the upper limit, `kafka.topicPartitions`.
+- **Six workers are not six times as fast.** The first 20 to 25 seconds pass with one worker, until the autoscaler has reacted and the new ones have started. At the end some partitions are empty before others.
+- **Raising the number later is possible, lowering it is not.** It also changes which partition a key belongs to. Nothing here depends on the order of events, so that is fine.
+
+### Three workers, one of them working
+
+The first version had a problem that only a measurement showed. When a backlog was already waiting and one worker started before the others, the two that joined later were ready, healthy, and did nothing:
+
+| `max-poll-records` | 600 emails, two workers joining late |
+| --- | --- |
+| 500, the default | 374 s, at the pace of one worker |
+| 10 | 183 s |
+
+A consumer takes up to 500 events in one go, and Kafka shares out the partitions again only when it comes back for more. With a slow provider that is almost five minutes later. The worker now takes 10 at a time.
+
+### When workers die
+
+The same 600 emails on six partitions, with workers going away in the middle:
+
+| What happened | Lost | Sent twice |
+| --- | --- | --- |
+| Rolling update | 0 | 0 |
+| `SIGKILL` of one random worker, 5 times | 0 | 0 |
+| `SIGKILL` of all six at once, 3 times | 0 | 7 |
+
+Nothing was lost, because an event is only marked as read after it was handled. The seven repeats are the gap described in [section 2](#2-at-least-once-delivery-made-safe-three-times): the mail server had the message, and the worker died before it could store that. Only the provider can close it, by taking an id with each message and ignoring repeats. Some email APIs offer that; a plain SMTP server does not have to.
+
+After a kill, delivery stops for up to 45 seconds. That is how long Kafka waits before it gives up on a silent consumer. A normal shutdown says goodbye and does not have this pause.
+
+This repeats the autoscaled run on three partitions:
+
+```bash
+helm install keda keda --repo https://kedacore.github.io/charts --namespace keda --create-namespace --wait
+kubectl apply --filename deploy/kind/slow-mail.yaml
+kubectl rollout status deployment/slow-mail
+helm upgrade platform deploy/helm/notification-platform --values deploy/kind/values.yaml \
+  --set worker.autoscaling.enabled=true --set smtp.host=slow-mail --wait
+docker cp deploy/kind/load-test.sh notification-platform-control-plane:/load-test.sh
+docker exec notification-platform-control-plane bash /load-test.sh 600
+```
+
+Add `--set kafka.topicPartitions=6` for six workers, or leave the autoscaling out for a fixed one. The topics keep their six partitions afterwards; only a new cluster goes back to three. While the test runs, `kubectl rollout restart deployment/platform-delivery-worker` is the rolling update, and this kills every worker at once:
+
+```bash
+docker exec notification-platform-control-plane sh -c \
+  'for id in $(crictl ps --name delivery-worker -q); do kill -9 $(crictl inspect $id | jq .info.pid); done'
+```
+
 ## Observability
 
 Both services expose Prometheus metrics at `/actuator/prometheus`, on top of what Spring Boot provides for HTTP, Kafka, MongoDB and the JVM.
@@ -377,7 +446,7 @@ About 400 tests, on four levels. Nothing on the path under test is mocked from t
 | Unit | 306 | Plain Java, in-memory fakes | The business rules: status changes, idempotency, relay, deduplication, rate limiting |
 | Integration | 89 | Real Kafka, MongoDB, Redis and SMTP in [Testcontainers](https://testcontainers.com) | Each adapter and each service on its own, including failure and recovery |
 | End-to-end | 6 | Both services as separate processes, from their real jars | A request over HTTP ends as an email in an inbox |
-| Smoke | 1 CI job | The images, started with `docker compose` | The Dockerfile and the compose file actually work |
+| Smoke | 1 CI job | The images, started with `docker compose` and then with Helm on a kind cluster | The Dockerfile, the compose file and the chart actually work |
 
 Line coverage is 98% for the API and 97% for the worker, and the build fails if a module drops below 90%.
 
@@ -416,6 +485,10 @@ The coverage report of each module is written to `target/site/jacoco/index.html`
 ├── end-to-end-tests/           Both services as containers, tested from the outside
 ├── Dockerfile                  One multi-stage file for both services
 ├── compose.yaml                Infrastructure, plus the services under the "app" profile
+├── deploy/
+│   ├── helm/                   Helm chart for the two services, with optional autoscaling
+│   ├── kind/                   Local Kubernetes cluster, its infrastructure, and the load test
+│   └── smoke-test.sh           One email through the running platform; CI uses it twice
 ├── .github/workflows/ci.yml    Build, tests, coverage, and the full-stack smoke test
 └── .github/workflows/codeql.yml  CodeQL security analysis of the Java code and the workflows
 ```
@@ -472,9 +545,11 @@ The build is strict on purpose: unformatted code, two versions of the same depen
 
 - **No authentication.** Anyone who can reach the API can use it, and idempotency keys are not scoped to a client. A real deployment would put this behind a gateway and add the client id to the key.
 - **SMS and push are simulated.** They validate the recipient the way a gateway would (an E.164 number, a device token) and log the hand-over. Email is real SMTP. Each sender is one class behind the `ChannelSender` interface.
-- **The idempotency gap** described in [section 2](#2-at-least-once-delivery-made-safe-three-times).
+- **The small gaps** in idempotency and in sending described in [section 2](#2-at-least-once-delivery-made-safe-three-times).
 - **A permit is used up even if the send then fails.** The rate limiter does not give it back.
 - **Length limits apply to the request**, not to the text after a template was filled in.
+- **The Kubernetes setup is for one machine.** Kafka, MongoDB and Redis in `deploy/kind` run without passwords, copies or volumes. A real cluster would bring its own, and the chart only needs their addresses.
+- **Autoscaling was measured locally,** with a simulated slow mail server, not under real traffic.
 - **Traces are not exported.** The ids are created, propagated and logged, but there is no collector in `compose.yaml`.
 
 ## License
